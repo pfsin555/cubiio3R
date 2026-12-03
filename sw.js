@@ -1,4 +1,4 @@
-const CACHE_NAME="cubiio3-pwa-v1.7.2";
+const CACHE_NAME="cubiio3-pwa-v1.8.0-embedded";
 const ASSETS=["./","./index.html","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
 self.addEventListener("install",e=>{
   e.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
