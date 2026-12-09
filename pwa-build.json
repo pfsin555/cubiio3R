@@ -1,0 +1,13 @@
+{
+  "app": "cubiio3",
+  "build": "760fb6d67e711d9b6586e9610608b65cbde0d77030ab0454e4ffac5c06564155",
+  "source": "UI/Cubiio3.html",
+  "sourceSha256": "ec0a21c169547efed53f6833e75142155a9a4f6dd8cc63a41be629bb6a78ca96",
+  "assets": {
+    "icon-192.png": "d10c9b014fbdadd7de097934f15f3953164c4db553821a7d20632588f9447ea1",
+    "icon-512.png": "846d1b8f5cc03f9f6c1fbb320323d724c4625f230fd4517f7679245184f688bc",
+    "icon.svg": "d061e12899812690e220f1bb29a9e0add92ae3d0f9925c946a0fc62b0e2ebce9",
+    "index.html": "2051b97ff071f52fe9df4928b1006528db36afc049ea2694f5f7dc6aa155019d",
+    "manifest.webmanifest": "3ba2e66a1c16d69f2a6baf3063733e8bfad1ee637ae04b0e67902ac6fc85eeab"
+  }
+}

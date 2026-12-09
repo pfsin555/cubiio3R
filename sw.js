@@ -1,23 +1,41 @@
-const CACHE_NAME="cubiio3-pwa-v1.8.0-embedded";
-const ASSETS=["./","./index.html","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
-self.addEventListener("install",e=>{
-  e.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
+const scope = new URL(self.registration.scope);
+const prefix = 'cubiio3-pwa:' + scope.href + ':';
+const cacheName = prefix + '760fb6d67e711d9b6586e9610608b65cbde0d77030ab0454e4ffac5c06564155';
+const shell = new URL('index.html', scope).href;
+const assets = ["index.html","manifest.webmanifest","icon-192.png","icon-512.png","icon.svg"].map(path => new URL(path, scope).href);
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(cacheName)
+    .then(cache => cache.addAll(assets.map(url => new Request(url, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
-self.addEventListener("activate",e=>{
-  e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(names => Promise.all(
+    names.filter(name => name.startsWith(prefix) && name !== cacheName)
+      .map(name => caches.delete(name))
+  )).then(() => self.clients.claim()));
 });
-self.addEventListener("fetch",e=>{
-  const req=e.request;
-  if(req.method!=="GET")return;
-  const url=new URL(req.url);
-  if(url.origin!==self.location.origin)return;
-  e.respondWith(
-    fetch(req).then(res=>{
-      if(res&&res.ok&&res.type==="basic"){
-        const copy=res.clone();
-        caches.open(CACHE_NAME).then(c=>c.put(req,copy)).catch(()=>{});
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== scope.origin) return;
+  const asset = url.origin + url.pathname;
+  const isShell = request.mode === 'navigate' && (asset === scope.href || asset === shell);
+  if (!isShell && !assets.includes(asset)) return;
+  const key = isShell ? shell : asset;
+  event.respondWith((async () => {
+    const cache = await caches.open(cacheName);
+    try {
+      const response = await fetch(request, { cache: 'no-store' });
+      if (response.ok && response.type === 'basic') {
+        event.waitUntil(cache.put(key, response.clone()).catch(() => {}));
       }
-      return res;
-    }).catch(()=>caches.match(req).then(r=>r||(req.mode==="navigate"?caches.match("./index.html"):undefined)))
-  );
+      return response;
+    } catch (error) {
+      const cached = await cache.match(key);
+      if (cached) return cached;
+      throw error;
+    }
+  })());
 });
