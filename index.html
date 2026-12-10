@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-Hant" class="h-full"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" /><meta name="cubiio3-ui-revision" content="3.0.0" /><meta name="application-version" content="3.0.0" /><meta name="cubiio3-ui-build" content="3.0.0" /><meta name="description" content="Cubiio3 laser control PWA" /><meta name="theme-color" content="#0f4c81" /><meta name="mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" /><meta name="apple-mobile-web-app-title" content="Cubiio3" /><link rel="manifest" href="./manifest.webmanifest" /><link rel="icon" type="image/svg+xml" href="./icon.svg" /><link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" /><link rel="apple-touch-icon" sizes="512x512" href="./icon-512.png" /><title data-i18n="Cubiio3">Cubiio3</title> <script id="cubiio2-flash">window.Cubiio2FlashLibrary=(()=>{
+<!doctype html><html lang="zh-Hant" class="h-full"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" /><meta name="cubiio3-ui-revision" content="3.0.4" /><meta name="application-version" content="3.0.4" /><meta name="cubiio3-ui-build" content="3.0.4" /><meta name="description" content="Cubiio3 laser control PWA" /><meta name="theme-color" content="#0f4c81" /><meta name="mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" /><meta name="apple-mobile-web-app-title" content="Cubiio3" /><link rel="manifest" href="./manifest.webmanifest" /><link rel="icon" type="image/svg+xml" href="./icon.svg" /><link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" /><link rel="apple-touch-icon" sizes="512x512" href="./icon-512.png" /><title data-i18n="Cubiio3">Cubiio3</title> <script id="cubiio2-flash">window.Cubiio2FlashLibrary=(()=>{
 class A extends Error{}
 function t(A){
 let t=A.length;
@@ -4051,6 +4051,10 @@ core.DEVICE_MODES={
 8:{code:"CLASS4_LINEAR_HOME",zh:"直線軸",en:"Linear Axis",safety:"CLASS4",canFire:true,needsKey:true,alert:false,workspaceId:"linear"},
 9:{code:"POWER_5V",zh:"5V 供電異常",en:"5V Power Error",safety:"POWER",canFire:false,needsKey:false,alert:true,workspaceId:"standard"}
 };
+core.rotaryModeLabel=(down,axes=false)=>{
+const name=core.isEnglish()?(down?"Rotary 2a · Down":"Rotary 2b · Right-side tilt"):(down?"旋轉軸 2a・向下":"旋轉軸 2b・右斜側向");
+return name+(axes?(core.isEnglish()?(down?" (X galvo / Y motor)":" (X motor / Y galvo)"):(down?"（X 振鏡／Y 馬達）":"（X 馬達／Y 振鏡）")):"");
+};
 core.describeDeviceMode=(snapshot)=>{
 if(!snapshot||typeof snapshot!=="object"){
 return{mode:-1,code:"DISCONNECTED",zh:"—",en:"—",label:"—",safety:"UNKNOWN",canFire:false,needsKey:false,alert:false,workspaceId:"standard"};
@@ -4065,7 +4069,7 @@ return{mode:4,...m,label:core.isEnglish()?m.en:m.zh};
 }
 const raw=Number(snapshot.mode);
 const m=core.DEVICE_MODES[raw]||core.DEVICE_MODES[0];
-return{mode:Number.isFinite(raw)?raw:0,...m,label:core.isEnglish()?m.en:m.zh};
+return{mode:Number.isFinite(raw)?raw:0,...m,label:raw===6?core.rotaryModeLabel(snapshot.downward!==false):(core.isEnglish()?m.en:m.zh)};
 };
 let manualWorkspaceId="standard";
 let rotaryDiameterMm=10;
@@ -4122,7 +4126,7 @@ document.dispatchEvent(new CustomEvent("cubiio2-machine-change",{detail:core.wor
 core.getRotaryDiameter=()=>rotaryDiameterMm;
 core.setRotaryDiameter=(d)=>{
 const v=Number(d);
-rotaryDiameterMm=Number.isFinite(v)&&v>=10&&v<=120?v:0;
+rotaryDiameterMm=Number.isFinite(v)&&v>7&&v<100?v:0;
 document.dispatchEvent(new CustomEvent("cubiio2-machine-change",{detail:core.workspace()}));
 };
 core.workspace=(overrideId=null)=>{
@@ -4137,12 +4141,28 @@ id=manualWorkspaceId;
 }
 const base=WORKSPACE_PRESETS[id]||WORKSPACE_PRESETS.standard;
 const out={...base};
-if(out.id==="rotary"&&rotaryDiameterMm>=10){
+out.rotaryDown=!(state?.connected&&snapshot?.downward===false);
+if(out.id==="rotary"&&rotaryDiameterMm>7&&rotaryDiameterMm<100){
 out.height=Math.max(30,Math.min(290,Math.round(Math.PI*rotaryDiameterMm*10)/10));
 out.diameter=rotaryDiameterMm;
 }
-out.displayName=core.isEnglish()?out.enName:out.name;
+if(out.id==="rotary"&&!out.rotaryDown){
+[out.width,out.height]=[out.height,out.width];
+out.xAxis="rotary";out.yAxis="galvo";out.hatchOrientation="vertical";out.bmpScan="column";out.axisOrder="rotary-front";
+}
+out.displayName=out.id==="rotary"?core.rotaryModeLabel(out.rotaryDown):(core.isEnglish()?out.enName:out.name);
 return out;
+};
+core.updateRotaryTitles=()=>{
+const s=window.Cubiio2Device?.status?.(),snap=window.Cubiio2Device?.snapshot?.(),m=core.workspace();
+const label=down=>core.rotaryModeLabel(down,true);
+for(const [id,zh,en,show,down]of[["device","裝置","Device",s?.connected&&Number(snap?.mode)===6,snap?.downward!==false],["project","畫布","Canvas",m.id==="rotary",m.rotaryDown]]){
+const linear=id==="device"?s?.connected&&[7,8].includes(Number(snap?.mode)):m.id==="linear";
+const linearLabel=core.isEnglish()?"Linear · Down only (X motor / Y galvo)":"直線軸・僅向下（X 馬達／Y 振鏡）";
+const el=document.getElementById(id+"-title"),text=(core.isEnglish()?en:zh)+(show?" · "+label(down):linear?" · "+linearLabel:"");
+if(el){el.removeAttribute("data-i18n");el.textContent=text;}
+const route=(location.hash.replace(/^#\//,"")||"device");if(route===id)document.title="Cubiio3 · "+text;
+}
 };
 core.drawWorkspaceBackdrop=(ctx,machine,scale,colors)=>{
 const W=machine.width,H=machine.height,hx=W/2,hy=H/2;
@@ -6024,10 +6044,10 @@ return result;
 function planToolpaths(paths,start,pxPerMm,axisOrder="standard"){
 const contours=paths.filter(p=>!p.hatch),hatches=paths.filter(p=>p.hatch);
 const baseline=contours.concat(hatches),before=routeDistance(baseline,start);
-if(axisOrder==="linear"||axisOrder==="rotary"){
+if((axisOrder==="linear"||axisOrder==="rotary-front")||axisOrder==="rotary"){
 const axisCenter=p=>{
 let sum=0;
-for(const pt of p)sum+=axisOrder==="linear"?pt.x:pt.y;
+for(const pt of p)sum+=(axisOrder==="linear"||axisOrder==="rotary-front")?pt.x:pt.y;
 return sum/Math.max(1,p.length);
 };
 const sortedContours=[...contours].sort((a,b)=>axisCenter(a)-axisCenter(b));
@@ -6040,9 +6060,9 @@ return trial.path;
 const sortedHatches=[...hatches].sort((a,b)=>{
 const da=axisCenter(a),db=axisCenter(b);
 if(Math.abs(da-db)>1e-4)return da-db;
-return axisOrder==="linear"?a[0].y-b[0].y:a[0].x-b[0].x;
+return (axisOrder==="linear"||axisOrder==="rotary-front")?a[0].y-b[0].y:a[0].x-b[0].x;
 }).map((line,i)=>{
-const vertical=axisOrder==="linear";
+const vertical=(axisOrder==="linear"||axisOrder==="rotary-front");
 const coord=p=>vertical?p.y:p.x;
 const low=coord(line[0])<coord(line[1])?line[0]:line[1];
 const high=coord(line[0])<coord(line[1])?line[1]:line[0];
@@ -6058,7 +6078,7 @@ beforeMm:before/pxPerMm,
 afterMm:after/pxPerMm,
 regions:new Set(hatches.map(p=>p.regionId)).size,
 blocks:new Set(hatches.map(p=>p.hatchBlock)).size,
-method:axisOrder==="linear"?"linear progressive-X + vertical Y-galvo S-fill":"rotary progressive-Y + horizontal X-galvo S-fill"
+method:(axisOrder==="linear"||axisOrder==="rotary-front")?(axisOrder==="rotary-front"?"rotary progressive-X + vertical Y-galvo S-fill":"linear progressive-X + vertical Y-galvo S-fill"):"rotary progressive-Y + horizontal X-galvo S-fill"
 }
 };
 }
@@ -6376,12 +6396,27 @@ document.documentElement.classList.toggle("dark",savedTheme?savedTheme==="dark":
 .header-actions #c3-mode-readout{position:static;width:auto;min-width:var(--header-unit);gap:6px;padding-inline:8px}
 #c3-mode{position:static;display:inline;width:auto;height:auto;padding:0;margin:0;overflow:visible;clip:auto;white-space:nowrap;border:0;font-size:12px;line-height:1.3}
 @media(max-width:767px){
- .app-header{height:76px;min-height:76px;max-height:76px;align-items:flex-start;padding-bottom:28px}
- .app-status-strip{height:48px;flex:none}
- .header-actions #c3-mode-readout{width:var(--header-unit);padding:0;gap:0}
- #c3-mode{position:absolute;left:8px;right:8px;bottom:0;display:flex;align-items:center;justify-content:flex-end;height:28px;font-size:12px;white-space:nowrap}
+ .app-header{height:auto;min-height:48px;max-height:none;align-items:flex-start;padding-bottom:4px}
+ .app-status-strip{height:auto;flex:none;flex-wrap:wrap;overflow:visible;row-gap:4px}
+ .header-actions,.header-telemetry{display:contents}
+ .header-leading{order:0;margin-right:0}
+ .header-actions #c2-connect{order:1;width:var(--header-unit);min-width:0}
+ #c2-temperature-readout{order:3}
+ .header-controls{order:4;margin-left:auto}
+ .header-actions #c3-mode-readout{position:static;order:2;flex:1 1 90px;width:auto;min-width:0;height:auto;min-height:44px;padding:6px 8px;gap:6px;justify-content:flex-start}
+ #c3-mode{position:static;display:block;width:auto;height:auto;min-width:0;font-size:12px;white-space:normal;overflow-wrap:anywhere}
 }
-</style></head><body><div class="app-shell"><header class="app-header flex items-center px-2 sm:px-5" style="background: var(--frame)"><div class="app-status-strip" aria-label="裝置即時狀態與顯示設定" data-i18n-aria-label="裝置即時狀態與顯示設定"><div class="header-leading"><svg id="app-logo" class="app-logo" role="img" aria-label="Cubiio3" viewBox="0 0 2048 2048"><rect width="2048" height="2048" rx="118" class="app-logo-tile"/><path class="app-logo-mark" d="M1597.404 507.308 C1597.449 499.949 1591.416 493.55 1584.102 485.825 L1515.492 417.214 C1507.035 408.644 1501.459 403.181 1493.78 403.181 C1487.7 403.181 1482.261 407.684 1476.273 413.58 L941.651 946.373 L435.37 946.373 C411.875 946.373 410.047 955.378 410.047 976.405 L410.047 1073.515 C410.047 1094.427 412.287 1103.706 435.37 1103.706 L940.783 1103.706 L1472.799 1633.757 C1479.747 1640.75 1485.369 1644.819 1491.54 1644.819 C1499.402 1644.819 1505.207 1639.425 1512.932 1631.631 L1580.948 1562.907 C1589.907 1554.473 1594.89 1548.234 1594.89 1541.377 C1594.89 1536.029 1591.416 1530.293 1583.416 1522.408 L1084.951 1025.566 L1587.759 524.632 C1593.564 518.576 1597.404 513.548 1597.404 507.308 Z"/></svg><button id="app-back" class="icon-button" type="button" aria-label="返回上一頁" title="返回上一頁" data-i18n-title="返回上一頁" data-i18n-aria-label="返回上一頁" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 5-7 7 7 7M5 12h14"/></svg></button></div><div class="header-actions"><button id="c2-connect" data-transport="offline" class="status-tool" type="button" aria-haspopup="dialog" title="連線" data-i18n-title="連線"><svg class="connection-icon connection-offline" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0" /><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none" /><path d="m3 3 18 18" /></svg><svg class="connection-icon connection-wifi" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0" /><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none" /></svg><svg class="connection-icon connection-usb" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V3m-3 3 3-3 3 3M12 15l-5-4V8m5 5 5-4V6" /><circle cx="7" cy="6" r="2" /><path d="M15 3h4v4h-4z" /><circle cx="12" cy="20" r="2" /></svg><span id="c2-connection-dot" class="connection-light" data-on="false" aria-hidden="true"></span><span id="c2-connection-label" class="status-tool-label" data-i18n="未連線">未連線</span></button><div class="header-telemetry"><div id="c3-mode-readout" class="status-tool" data-alert="false" title="機器狀態" role="status" aria-label="機器狀態未知" data-i18n-title="機器狀態" data-i18n-aria-label="機器狀態未知"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 4 7v6c0 5 3.4 7.7 8 9 4.6-1.3 8-4 8-9V7l-8-4Z" /><circle cx="12" cy="12" r="2.2" /></svg><span id="c3-mode" class="status-tool-value">&mdash;</span></div><div id="c2-temperature-readout" class="status-tool" data-alert="false" title="雷射溫度" role="status" aria-label="雷射溫度未知" data-i18n-title="雷射溫度" data-i18n-aria-label="雷射溫度未知"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 5a2 2 0 0 1 4 0v8.1a4 4 0 1 1-4 0Z" /><path d="M12 8v7M9 4h2M9 8h2" /></svg><span id="c2-laser-temperature" class="status-tool-value">&mdash; °C</span></div></div><div class="header-controls"><button id="theme-toggle" class="icon-button" type="button" aria-label="切換深色模式" title="切換深色模式" data-i18n-title="切換深色模式" data-i18n-aria-label="切換深色模式"><svg id="theme-sun" class="h-[18px] w-[18px]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3.5" /><path d="M12 2v2.2M12 19.8V22M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2 12h2.2M19.8 12H22M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" /></svg><svg id="theme-moon" class="hidden h-[18px] w-[18px]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg></button><button id="lang-toggle" class="icon-button" type="button" aria-label="切換為英文" title="切換為英文" data-i18n-title="切換為英文" data-i18n-aria-label="切換為英文"><svg class="h-[18px] w-[18px]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.2 2.5 3.3 5.5 3.3 9S14.2 18.5 12 21M12 3C9.8 5.5 8.7 8.5 8.7 12S9.8 18.5 12 21" /></svg></button><button id="settings-toggle" class="icon-button" type="button" data-route="maintenance" aria-label="設定" title="設定" data-i18n-title="設定" data-i18n-aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z" /></svg></button></div></div></div></header><div id="c2-device-status" class="device-status" data-tone="idle" role="status" aria-live="polite"><div class="status-command-row"><div class="status-job-controls" role="group" aria-label="加工控制" data-i18n-aria-label="加工控制"><div class="button-row job-actions"><button id="c2-home" class="action-button action-icon" data-icon-button="home" type="button" aria-label="回原點" title="回原點" disabled data-i18n-title="回原點" data-i18n-aria-label="回原點"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-7h6v7" /></svg><span id="c2-home-label" class="sr-only" data-i18n="回原點">回原點</span></button><button id="c3-preview-rect" class="action-button action-icon" type="button" disabled aria-label="範圍預覽" title="範圍預覽" data-i18n-title="範圍預覽" data-i18n-aria-label="範圍預覽"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="1.5" stroke-dasharray="3 2.5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></svg><span class="sr-only" data-i18n="範圍預覽">範圍預覽</span></button><button id="c2-run-file" class="action-button primary action-icon" type="button" disabled data-icon-button="start" aria-label="開始" title="開始" data-i18n-title="開始" data-i18n-aria-label="開始"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 5 11 7-11 7Z" fill="currentColor" stroke-linejoin="round" /></svg><span id="c2-run-file-label" class="sr-only" data-i18n="開始">開始</span></button><button id="c2-pause" class="action-button action-icon" type="button" disabled data-icon-button="pause" aria-label="暫停" title="暫停" data-i18n-title="暫停" data-i18n-aria-label="暫停"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5v14M16 5v14" stroke-width="3.5" stroke-linecap="round" /></svg><span id="c2-pause-label" class="sr-only" data-i18n="暫停">暫停</span></button><button id="c2-stop" class="action-button danger action-icon" type="button" disabled data-icon-button="stop" aria-label="停止" title="停止" data-i18n-title="停止" data-i18n-aria-label="停止"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor" /></svg><span id="c2-stop-label" class="sr-only" data-i18n="stop">停止</span></button></div></div><div class="status-summary"><strong id="c2-process-state" data-i18n="未連線">未連線</strong><div id="c2-process-detail" class="status-detail"></div></div></div><div id="c2-job-timing" class="mt-3" hidden><div class="flex flex-wrap justify-between gap-2 text-xs"><span id="c2-job-duration"></span><output id="c2-job-percent">0%</output></div><div id="c2-job-subinfo" class="flex flex-wrap justify-between gap-2 text-xs mt-1" style="opacity:0.85;"><span id="c2-job-ratio"></span><span id="c2-job-elapsed"></span></div><progress id="c2-job-progress" class="mt-2 w-full" max="100" value="0" aria-label="加工進度" data-i18n-aria-label="加工進度"></progress></div></div><main class="min-h-0 overflow-auto p-1.5 pb-2 md:p-1.5" id="main-content"><div class="content-sheet min-h-full rounded-xl px-4 py-2.5 sm:px-5 md:px-6 md:py-3"><section data-page="project" aria-labelledby="project-title" hidden=""><h1 id="project-title" class="sr-only" tabindex="-1" data-i18n="project">畫布</h1><div class="project-top-actions"><div class="workspace-mode-bar" role="region" aria-label="畫布模式" data-i18n-aria-label="畫布模式"><div class="workspace-mode-group" role="group" aria-label="畫布模式"><button type="button" class="mode-pill" data-mode-id="standard" aria-pressed="true" data-i18n="標準 / 保護罩">標準 / 保護罩</button><button type="button" class="mode-pill" data-mode-id="rotary" aria-pressed="false" data-i18n="旋轉軸">旋轉軸</button><button type="button" class="mode-pill" data-mode-id="linear" aria-pressed="false" data-i18n="直線軸">直線軸</button></div><div id="project-rotary-diameter-wrap" class="rotary-diameter-box" hidden=""><label for="project-rotary-diameter" data-i18n="圓柱直徑 / mm">圓柱直徑 / mm</label><input id="project-rotary-diameter" class="form-control" type="number" min="10" max="92" step="0.5" value="10" placeholder="10"></div></div><button class="action-button action-icon" type="button" data-project-tab="output" id="project-output-toggle" data-i18n-title="projectOutput" data-i18n-aria-label="projectOutput" title="輸出" aria-label="輸出" aria-expanded="false" aria-controls="project-tool-popup"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 6V3H3v18h16v-3M7 12h13m-3.5-3.5L20 12l-3.5 3.5"></path></svg></button></div><div class="project-editor-layout"><div class="project-stage"><div class="project-stage-footer"><span id="project-machine-size">標準 / 保護罩 · 100 × 100 mm</span><span id="project-zoom-value">100%</span><div class="project-history-controls"><button id="project-undo" class="action-button history-icon" type="button" disabled="" aria-label="復原" title="復原" data-i18n-title="undo" data-i18n-aria-label="undo"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 4 10l5 5M4 10h9a7 7 0 0 1 7 7v2"></path></svg><span class="sr-only" data-i18n="undo">復原</span></button><button id="project-redo" class="action-button history-icon" type="button" disabled="" aria-label="重做" title="重做" data-i18n-title="redo" data-i18n-aria-label="redo"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 5 5-5 5M20 10h-9a7 7 0 0 0-7 7v2"></path></svg><span class="sr-only" data-i18n="redo">重做</span></button></div></div><div id="project-canvas-wrap" class="project-canvas-wrap" data-axis-mode="standard"><canvas tabindex="0" id="project-editor-canvas" aria-label="加工畫布" data-i18n-aria-label="加工畫布"></canvas></div></div><aside class="project-controls" aria-label="畫布操作" data-i18n-aria-label="畫布操作"><div id="project-tool-popup" class="project-tool-popup" role="region" aria-labelledby="project-tool-title" hidden=""><div class="project-tool-header"><div><h2 id="project-tool-title" tabindex="-1">設計工具</h2></div><button id="project-close-tool" type="button" class="action-button" title="關閉工具" aria-label="關閉工具">×</button></div><section class="project-panel" data-project-panel="upload" hidden=""><label for="project-file-input" class="field-label" data-i18n="projectChooseFiles">選擇 SVG、JPG、BMP 或 PNG</label><input id="project-file-input" type="file" accept=".svg,.jpg,.jpeg,.bmp,.png,image/svg+xml,image/jpeg,image/bmp,image/png" multiple="" class="block w-full text-sm" style="color: var(--muted)"></section><section class="project-panel" data-project-panel="text" hidden=""><label for="project-text-value" class="field-label" data-i18n="projectTextContent">文字內容</label> <textarea id="project-text-value" data-user-content="" class="form-control" rows="3" maxlength="120">Cubiio3</textarea> <div class="project-field-grid mt-4"><div><label for="project-font" class="field-label" data-i18n="projectFont">字體</label><div class="flex items-center gap-2"><select id="project-font" class="form-control min-w-0" data-user-content=""><option value="system-ui" data-i18n="projectSystemFont">系統字型</option></select><button id="project-font-plus" type="button" class="action-button shrink-0" style="width: 44px; height: 44px; font-size: 28px; padding: 0" title="匯入字型" aria-label="匯入字型" data-i18n-title="projectImportFont" data-i18n-aria-label="projectImportFont">+</button></div></div><div><label for="project-font-size" class="field-label" data-i18n="projectTextSize">字高 / mm</label><input id="project-font-size" class="form-control" type="number" min="2" max="100" step="0.5" value="12"></div></div><input id="project-import-font" hidden="" type="file" accept=".ttf,.otf,.woff,.woff2"><p id="project-font-status" class="field-help" role="status" aria-live="polite"></p><button id="project-add-text" class="action-button primary mt-4 w-full action-icon" style="min-height: 56px; width: 100%; font-size: 18px; gap: 12px" type="button" data-icon-button="text" aria-label="加入文字" title="加入文字" data-i18n-title="加入文字" data-i18n-aria-label="加入文字"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 5h12M9 5v14M6 19h6M18 11v8m-4-4h8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span id="project-add-text-label" data-i18n="projectAddText">加入文字</span></button></section><section class="project-panel" data-project-panel="shape" hidden>
+</style><style id="c3-rotary-preview-style">
+#project-canvas-wrap{position:relative;overflow:hidden}
+#project-rotary-3d{position:absolute;inset:0;width:100%;height:100%;z-index:1;touch-action:none;cursor:grab;background:radial-gradient(ellipse at 50% 80%,rgba(20,45,60,.10),transparent 52%),linear-gradient(160deg,var(--surface),var(--raised))}
+#project-rotary-3d[data-dragging="true"]{cursor:grabbing}
+.rotary-view-switch{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.rotary3d-summary{position:absolute;z-index:2;left:12px;top:12px;max-width:calc(100% - 275px);font-size:12px;line-height:1.6;color:var(--muted);pointer-events:none}
+.rotary3d-hint{position:absolute;z-index:2;left:12px;bottom:12px;max-width:calc(100% - 24px);margin:0;padding:8px 12px;border:1px solid var(--border);border-radius:6px;font-size:12px;line-height:1.6;color:var(--muted);background:var(--surface);pointer-events:none}
+.rotary3d-tools{position:absolute;z-index:3;right:12px;top:12px;display:flex;gap:6px}
+.rotary3d-tools .mode-pill{min-height:36px;background:var(--surface);border:1px solid var(--control)}
+@media(max-width:640px){.rotary3d-summary{top:58px;max-width:calc(100% - 24px)}.rotary3d-tools{left:12px;right:auto}.rotary3d-tools .mode-pill{min-height:40px}.rotary3d-hint{font-size:11px;padding:6px 8px}}
+</style></head><body><div class="app-shell"><header class="app-header flex items-center px-2 sm:px-5" style="background: var(--frame)"><div class="app-status-strip" aria-label="裝置即時狀態與顯示設定" data-i18n-aria-label="裝置即時狀態與顯示設定"><div class="header-leading"><svg id="app-logo" class="app-logo" role="img" aria-label="Cubiio3" viewBox="0 0 2048 2048"><rect width="2048" height="2048" rx="118" class="app-logo-tile"/><path class="app-logo-mark" d="M1597.404 507.308 C1597.449 499.949 1591.416 493.55 1584.102 485.825 L1515.492 417.214 C1507.035 408.644 1501.459 403.181 1493.78 403.181 C1487.7 403.181 1482.261 407.684 1476.273 413.58 L941.651 946.373 L435.37 946.373 C411.875 946.373 410.047 955.378 410.047 976.405 L410.047 1073.515 C410.047 1094.427 412.287 1103.706 435.37 1103.706 L940.783 1103.706 L1472.799 1633.757 C1479.747 1640.75 1485.369 1644.819 1491.54 1644.819 C1499.402 1644.819 1505.207 1639.425 1512.932 1631.631 L1580.948 1562.907 C1589.907 1554.473 1594.89 1548.234 1594.89 1541.377 C1594.89 1536.029 1591.416 1530.293 1583.416 1522.408 L1084.951 1025.566 L1587.759 524.632 C1593.564 518.576 1597.404 513.548 1597.404 507.308 Z"/></svg><button id="app-back" class="icon-button" type="button" aria-label="返回上一頁" title="返回上一頁" data-i18n-title="返回上一頁" data-i18n-aria-label="返回上一頁" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 5-7 7 7 7M5 12h14"/></svg></button></div><div class="header-actions"><button id="c2-connect" data-transport="offline" class="status-tool" type="button" aria-haspopup="dialog" title="連線" data-i18n-title="連線"><svg class="connection-icon connection-offline" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0" /><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none" /><path d="m3 3 18 18" /></svg><svg class="connection-icon connection-wifi" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0" /><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none" /></svg><svg class="connection-icon connection-usb" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V3m-3 3 3-3 3 3M12 15l-5-4V8m5 5 5-4V6" /><circle cx="7" cy="6" r="2" /><path d="M15 3h4v4h-4z" /><circle cx="12" cy="20" r="2" /></svg><span id="c2-connection-dot" class="connection-light" data-on="false" aria-hidden="true"></span><span id="c2-connection-label" class="status-tool-label" data-i18n="未連線">未連線</span></button><div class="header-telemetry"><div id="c3-mode-readout" class="status-tool" data-alert="false" title="機器狀態" role="status" aria-label="機器狀態未知" data-i18n-title="機器狀態" data-i18n-aria-label="機器狀態未知"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 4 7v6c0 5 3.4 7.7 8 9 4.6-1.3 8-4 8-9V7l-8-4Z" /><circle cx="12" cy="12" r="2.2" /></svg><span id="c3-mode" class="status-tool-value">&mdash;</span></div><div id="c2-temperature-readout" class="status-tool" data-alert="false" title="雷射溫度" role="status" aria-label="雷射溫度未知" data-i18n-title="雷射溫度" data-i18n-aria-label="雷射溫度未知"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 5a2 2 0 0 1 4 0v8.1a4 4 0 1 1-4 0Z" /><path d="M12 8v7M9 4h2M9 8h2" /></svg><span id="c2-laser-temperature" class="status-tool-value">&mdash; °C</span></div></div><div class="header-controls"><button id="theme-toggle" class="icon-button" type="button" aria-label="切換深色模式" title="切換深色模式" data-i18n-title="切換深色模式" data-i18n-aria-label="切換深色模式"><svg id="theme-sun" class="h-[18px] w-[18px]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3.5" /><path d="M12 2v2.2M12 19.8V22M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2 12h2.2M19.8 12H22M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" /></svg><svg id="theme-moon" class="hidden h-[18px] w-[18px]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg></button><button id="lang-toggle" class="icon-button" type="button" aria-label="切換為英文" title="切換為英文" data-i18n-title="切換為英文" data-i18n-aria-label="切換為英文"><svg class="h-[18px] w-[18px]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.2 2.5 3.3 5.5 3.3 9S14.2 18.5 12 21M12 3C9.8 5.5 8.7 8.5 8.7 12S9.8 18.5 12 21" /></svg></button><button id="settings-toggle" class="icon-button" type="button" data-route="maintenance" aria-label="設定" title="設定" data-i18n-title="設定" data-i18n-aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z" /></svg></button></div></div></div></header><div id="c2-device-status" class="device-status" data-tone="idle" role="status" aria-live="polite"><div class="status-command-row"><div class="status-job-controls" role="group" aria-label="加工控制" data-i18n-aria-label="加工控制"><div class="button-row job-actions"><button id="c2-home" class="action-button action-icon" data-icon-button="home" type="button" aria-label="回原點" title="回原點" disabled data-i18n-title="回原點" data-i18n-aria-label="回原點"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-7h6v7" /></svg><span id="c2-home-label" class="sr-only" data-i18n="回原點">回原點</span></button><button id="c3-preview-rect" class="action-button action-icon" type="button" disabled aria-label="範圍預覽" title="範圍預覽" data-i18n-title="範圍預覽" data-i18n-aria-label="範圍預覽"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="1.5" stroke-dasharray="3 2.5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></svg><span class="sr-only" data-i18n="範圍預覽">範圍預覽</span></button><button id="c2-run-file" class="action-button primary action-icon" type="button" disabled data-icon-button="start" aria-label="開始" title="開始" data-i18n-title="開始" data-i18n-aria-label="開始"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 5 11 7-11 7Z" fill="currentColor" stroke-linejoin="round" /></svg><span id="c2-run-file-label" class="sr-only" data-i18n="開始">開始</span></button><button id="c2-pause" class="action-button action-icon" type="button" disabled data-icon-button="pause" aria-label="暫停" title="暫停" data-i18n-title="暫停" data-i18n-aria-label="暫停"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5v14M16 5v14" stroke-width="3.5" stroke-linecap="round" /></svg><span id="c2-pause-label" class="sr-only" data-i18n="暫停">暫停</span></button><button id="c2-stop" class="action-button danger action-icon" type="button" disabled data-icon-button="stop" aria-label="停止" title="停止" data-i18n-title="停止" data-i18n-aria-label="停止"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor" /></svg><span id="c2-stop-label" class="sr-only" data-i18n="stop">停止</span></button></div></div><div class="status-summary"><strong id="c2-process-state" data-i18n="未連線">未連線</strong><div id="c2-process-detail" class="status-detail"></div></div></div><div id="c2-job-timing" class="mt-3" hidden><div class="flex flex-wrap justify-between gap-2 text-xs"><span id="c2-job-duration"></span><output id="c2-job-percent">0%</output></div><div id="c2-job-subinfo" class="flex flex-wrap justify-between gap-2 text-xs mt-1" style="opacity:0.85;"><span id="c2-job-ratio"></span><span id="c2-job-elapsed"></span></div><progress id="c2-job-progress" class="mt-2 w-full" max="100" value="0" aria-label="加工進度" data-i18n-aria-label="加工進度"></progress></div></div><main class="min-h-0 overflow-auto p-1.5 pb-2 md:p-1.5" id="main-content"><div class="content-sheet min-h-full rounded-xl px-4 py-2.5 sm:px-5 md:px-6 md:py-3"><section data-page="project" aria-labelledby="project-title" hidden=""><h1 id="project-title" class="sr-only" tabindex="-1" data-i18n="project">畫布</h1><div class="project-top-actions"><div class="workspace-mode-bar" role="region" aria-label="畫布模式" data-i18n-aria-label="畫布模式"><div class="workspace-mode-group" role="group" aria-label="畫布模式"><button type="button" class="mode-pill" data-mode-id="standard" aria-pressed="true" data-i18n="標準 / 保護罩">標準 / 保護罩</button><button type="button" class="mode-pill" data-mode-id="rotary" aria-pressed="false" data-i18n="旋轉軸">旋轉軸</button><button type="button" class="mode-pill" data-mode-id="linear" aria-pressed="false" data-i18n="直線軸">直線軸</button></div><div id="project-rotary-diameter-wrap" class="rotary-diameter-box" hidden=""><label for="project-rotary-diameter" data-i18n="圓柱直徑 / mm">圓柱直徑 / mm</label><input id="project-rotary-diameter" class="form-control" type="number" min="7.1" max="99.9" step="0.1" value="10" placeholder="10"></div></div><button class="action-button action-icon" type="button" data-project-tab="output" id="project-output-toggle" data-i18n-title="projectOutput" data-i18n-aria-label="projectOutput" title="輸出" aria-label="輸出" aria-expanded="false" aria-controls="project-tool-popup"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 6V3H3v18h16v-3M7 12h13m-3.5-3.5L20 12l-3.5 3.5"></path></svg></button></div><div class="project-editor-layout"><div class="project-stage"><div class="project-stage-footer"><span id="project-machine-size">標準 / 保護罩 · 100 × 100 mm</span><span id="project-zoom-value">100%</span><div class="project-history-controls"><button id="project-undo" class="action-button history-icon" type="button" disabled="" aria-label="復原" title="復原" data-i18n-title="undo" data-i18n-aria-label="undo"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 4 10l5 5M4 10h9a7 7 0 0 1 7 7v2"></path></svg><span class="sr-only" data-i18n="undo">復原</span></button><button id="project-redo" class="action-button history-icon" type="button" disabled="" aria-label="重做" title="重做" data-i18n-title="redo" data-i18n-aria-label="redo"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 5 5-5 5M20 10h-9a7 7 0 0 0-7 7v2"></path></svg><span class="sr-only" data-i18n="redo">重做</span></button></div></div><div id="project-canvas-wrap" class="project-canvas-wrap" data-axis-mode="standard"><canvas tabindex="0" id="project-editor-canvas" aria-label="加工畫布" data-i18n-aria-label="加工畫布"></canvas></div></div><aside class="project-controls" aria-label="畫布操作" data-i18n-aria-label="畫布操作"><div id="project-tool-popup" class="project-tool-popup" role="region" aria-labelledby="project-tool-title" hidden=""><div class="project-tool-header"><div><h2 id="project-tool-title" tabindex="-1">設計工具</h2></div><button id="project-close-tool" type="button" class="action-button" title="關閉工具" aria-label="關閉工具">×</button></div><section class="project-panel" data-project-panel="upload" hidden=""><label for="project-file-input" class="field-label" data-i18n="projectChooseFiles">選擇 SVG、JPG、BMP 或 PNG</label><input id="project-file-input" type="file" accept=".svg,.jpg,.jpeg,.bmp,.png,image/svg+xml,image/jpeg,image/bmp,image/png" multiple="" class="block w-full text-sm" style="color: var(--muted)"></section><section class="project-panel" data-project-panel="text" hidden=""><label for="project-text-value" class="field-label" data-i18n="projectTextContent">文字內容</label> <textarea id="project-text-value" data-user-content="" class="form-control" rows="3" maxlength="120">Cubiio3</textarea> <div class="project-field-grid mt-4"><div><label for="project-font" class="field-label" data-i18n="projectFont">字體</label><div class="flex items-center gap-2"><select id="project-font" class="form-control min-w-0" data-user-content=""><option value="system-ui" data-i18n="projectSystemFont">系統字型</option></select><button id="project-font-plus" type="button" class="action-button shrink-0" style="width: 44px; height: 44px; font-size: 28px; padding: 0" title="匯入字型" aria-label="匯入字型" data-i18n-title="projectImportFont" data-i18n-aria-label="projectImportFont">+</button></div></div><div><label for="project-font-size" class="field-label" data-i18n="projectTextSize">字高 / mm</label><input id="project-font-size" class="form-control" type="number" min="2" max="100" step="0.5" value="12"></div></div><input id="project-import-font" hidden="" type="file" accept=".ttf,.otf,.woff,.woff2"><p id="project-font-status" class="field-help" role="status" aria-live="polite"></p><button id="project-add-text" class="action-button primary mt-4 w-full action-icon" style="min-height: 56px; width: 100%; font-size: 18px; gap: 12px" type="button" data-icon-button="text" aria-label="加入文字" title="加入文字" data-i18n-title="加入文字" data-i18n-aria-label="加入文字"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 5h12M9 5v14M6 19h6M18 11v8m-4-4h8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span id="project-add-text-label" data-i18n="projectAddText">加入文字</span></button></section><section class="project-panel" data-project-panel="shape" hidden>
  <select aria-label="圖形" data-i18n-aria-label="projectShape" id="project-shape-kind" class="form-control"><option value="ellipse" data-i18n="shapeEllipse">圓／橢圓</option><option value="polygon" data-i18n="shapePolygon">多邊形</option></select>
  <div id="project-shape-sides-row" class="mt-4" hidden><label for="project-shape-sides" class="field-label" data-i18n="shapeSides">邊數（3–64；4 邊即為方形）</label><input id="project-shape-sides" class="form-control" type="number" min="3" max="64" step="1" value="4"></div>
  <div class="project-field-grid mt-4"><div><label for="project-shape-width" class="field-label" data-i18n="projectWidth">寬 / mm</label><input id="project-shape-width" class="form-control" type="number" min="1" max="1000" step="any" value="40"></div><div><label for="project-shape-height" class="field-label" data-i18n="projectHeight">高 / mm</label><input id="project-shape-height" class="form-control" type="number" min="1" max="1000" step="any" value="40"></div></div>
@@ -6456,6 +6491,7 @@ settings.removeAttribute("aria-current");
 }
 }
 document.title=`Cubiio3 · ${ui(ROUTE_TITLES[state.route])}`;
+window.Cubiio2Core.updateRotaryTitles();
 if(focus){
 const main=document.getElementById("main-content");
 if(main)main.scrollTop=0;
@@ -6480,6 +6516,7 @@ const label=ui("langToggle");
 langToggle.setAttribute("aria-label",label);
 langToggle.title=label;
 document.title="Cubiio3 · "+ui(ROUTE_TITLES[state.route]);
+window.Cubiio2Core.updateRotaryTitles();
 applyGuideLanguage();
 document.dispatchEvent(new CustomEvent("cubiio2-language-change",{
 detail:state.lang
@@ -6698,6 +6735,14 @@ return core.workspace();
 function isLinearMode(modeInfo){
 return Boolean(modeInfo&&(modeInfo.mode===7||modeInfo.mode===8||modeInfo.workspaceId==="linear"));
 }
+function jobSpeedLimits(snapshot,workspaceId){
+const positive=v=>Number.isFinite(Number(v))&&Number(v)>0?Number(v):null;
+return{
+bmp:positive(snapshot?.speed_limit_bmp_mmpm)||3000,
+gcode:positive(snapshot?.speed_limit_gcode_mmpm)||(workspaceId==="rotary"?200:workspaceId==="linear"?1200:3000),
+rotary:workspaceId==="rotary"?(positive(snapshot?.rotary_axis_limit_mmpm)||200):null
+};
+}
 function isLinearHoming(snap){
 return Boolean(snap&&snap.linear_homing===true);
 }
@@ -6750,6 +6795,7 @@ if(!error)return"";
 const explained=core.explainError(error);
 if(explained)return explained;
 const raw=typeof error?.message==="function"?error.message():String(error?.message||error);
+if(/ROTARY_POSTURE_CHANGED/i.test(raw))return pair("旋轉軸姿態已改變，請恢復本次加工原姿態再繼續，或停止後重新定位。","Rotary posture changed. Restore the job’s original posture before resuming, or stop and reposition.");
 if(/CLASS1_SHIELD_OPEN/i.test(raw))return ui("保護罩[開]不可出光，請關閉保護罩。");
 if(/POWER_9V_REQUIRED/i.test(raw))return ui("請使用 9V (18W 以上) USB-PD 電源供電。");
 if(/CLASS4_KEY_REQUIRED|Invalid class4 key/i.test(raw))return pair("Class 4 安全密碼錯誤或未輸入。","Invalid or missing Class 4 security key.");
@@ -6767,7 +6813,8 @@ function getModeExecutionLimits(modeInfo=null){
 const m=modeInfo||core.describeDeviceMode(activeConnected()?activeSnapshot():null);
 const wsId=(m&&m.mode>=0&&m.workspaceId)?m.workspaceId:(previewMachine()?.id||"standard");
 const preset=core.WORKSPACES[wsId]||core.WORKSPACES.standard;
-const width=preset.width,height=preset.height;
+const front=wsId==="rotary"&&activeSnapshot()?.downward===false;
+const width=front?preset.height:preset.width,height=front?preset.width:preset.height;
 const modeLabel=(m&&m.mode>=0&&m.label&&m.label!=="—")?m.label:(core.isEnglish()?preset.enName:preset.name);
 return{workspaceId:wsId,modeLabel,width,height,minX:-width/2,maxX:width/2,minY:-height/2,maxY:height/2};
 }
@@ -7006,7 +7053,7 @@ wifi.at=performance.now();
 if(merged.type==="progress")progressInfo=merged;
 if("key_is_set"in merged&&verInfo)verInfo.keyIsSet=Boolean(merged.key_is_set);
 const modeInfo=core.describeDeviceMode(merged);
-const nextModeKey=`${modeInfo.mode}:${modeInfo.workspaceId}:${Boolean(merged.power_9v_ok)}`;
+const nextModeKey=`${modeInfo.mode}:${modeInfo.workspaceId}:${Boolean(merged.power_9v_ok)}:${merged.downward}`;
 if(nextModeKey!==lastModeKey){
 lastModeKey=nextModeKey;
 lastDeviceError=null;
@@ -9322,6 +9369,7 @@ renderDevice();
 }
 }
 function renderDevice(){
+core.updateRotaryTitles();
 const connected=activeConnected();
 const snap=activeSnapshot();
 const modeInfo=core.describeDeviceMode(connected?snap:null);
@@ -9360,6 +9408,11 @@ modeReadout.dataset.alert=String(Boolean(connected&&modeInfo.alert));
 modeReadout.dataset.safety=safetyStyle;
 setUiText(modeVal,()=>{
 if(!connected)return ui("未連線");
+if(modeInfo.mode===3)return pair("保護罩：關","Shield: Closed");
+if(modeInfo.mode===4)return pair("保護罩：開","Shield: Open");
+if(modeInfo.mode===6)return isDownward?pair("旋轉軸：下","Rotary: Down"):pair("旋轉軸：右斜","Rotary: Right tilt");
+if(modeInfo.mode===7||modeInfo.mode===8)return pair("直線軸：下","Linear: Down");
+if(modeInfo.mode===2||modeInfo.mode===5)return isDownward?pair("雷射模組：下","Laser Module: Down"):pair("雷射模組：前","Laser Module: Front");
 if(!showPosture)return modeInfo.label;
 return`${modeInfo.label} ${isDownward?pair("下","Down"):pair("前","Front")}`;
 });
@@ -9376,7 +9429,7 @@ const safetyDesc=!connected
 :modeInfo.needsKey
 ?pair(`${modeInfo.label} · Class 4 模式（加工前需輸入 6 碼安全密碼）`,`${modeInfo.label} · Class 4 (6-digit security key required)`)
 :modeInfo.label;
-modeReadout.title=safetyDesc;
+modeReadout.title=modeInfo.mode===6?core.rotaryModeLabel(isDownward,true)+" · "+safetyDesc:safetyDesc;
 modeReadout.setAttribute("aria-label",safetyDesc);
 }
 const tempReadout=byId("c2-temperature-readout");
@@ -9557,6 +9610,23 @@ if(presetSelect)presetSelect.disabled=linearLocked;
 const passInput=byId("c2-gcode-passes");
 if(passInput)passInput.disabled=linearLocked;
 const targetJobFile=byId("c2-sd-files")?.value||(selectedLocalFile?safeFilename(selectedLocalFile.name):"");
+let speedHelp=byId("c2-job-speed-cap");
+if(!speedHelp&&speedSlider){
+speedHelp=document.createElement("p");speedHelp.id="c2-job-speed-cap";speedHelp.className="field-help";
+speedHelp.setAttribute("aria-live","polite");byId("c2-job-speed-limits").after(speedHelp);
+speedSlider.setAttribute("aria-describedby","c2-job-speed-limits c2-job-speed-cap");
+}
+if(speedHelp)setUiText(speedHelp,()=>{
+if(!connected||modeInfo.mode<1||modeInfo.alert)return pair("連線並確認模式後顯示加工速度上限。","Connect and confirm the mode to see machining speed limits.");
+const limits=jobSpeedLimits(snap,modeInfo.workspaceId);
+const format=f=>`${Number(f.toFixed(2)).toLocaleString()} mm/min (${Number((f/60).toFixed(2))} mm/s)`;
+const activeType=working?(progressInfo?.job||(/\.bmp$/i.test(progressInfo?.filename||jobTiming.filename)?"BMP":isGcodeName(progressInfo?.filename||jobTiming.filename)?"GCODE":"")):"";
+const kind=activeType||(/\.bmp$/i.test(targetJobFile)?"BMP":isGcodeName(targetJobFile)?"GCODE":"");
+let message=pair("速度上限（100%）：","Speed limit (100%): ")+(kind==="BMP"?`BMP ${format(limits.bmp)}`:kind==="GCODE"?`G-code ${format(limits.gcode)}`:`BMP ${format(limits.bmp)} · G-code ${format(limits.gcode)}`);
+if(limits.rotary)message+=pair(`。旋轉進給上限 ${format(limits.rotary)}，不隨 BMP 掃描上限提高。`,`. Rotary feed limit: ${format(limits.rotary)}, separate from BMP scanning.`);
+if(kind==="GCODE")message+=pair(" 實際依檔內 F 值與速度倍率，加減速時可能更低。"," Actual speed follows file F values and the speed multiplier; ramps may be slower.");
+return message;
+});
 const bmpDpiField=byId("c2-bmp-dpi-field");
 if(bmpDpiField)bmpDpiField.hidden=Boolean(targetJobFile)&&isGcodeName(targetJobFile);
 const bmpDpiSel=byId("c2-bmp-dpi");
@@ -10255,7 +10325,208 @@ errorText:errText
 };
 renderDevice();
 resizeDevicePreview();
-})();</script> <script>(()=>{
+})();</script> <script id="c3-rotary-preview">/* Browser-only cylindrical preview. It never changes machining geometry or sends commands. */
+(()=>{
+"use strict";
+const core=window.Cubiio2Core;
+const TAU=Math.PI*2;
+function cylinderGeometry(machine,segments=192){
+const front=machine.rotaryDown===false;
+const diameter=Number(machine.diameter),length=front?machine.height:machine.width,height=front?machine.width:machine.height;
+if(!Number.isFinite(diameter)||diameter<=7||diameter>=100||!(length>0)||!(height>0))throw Error("Invalid cylinder dimensions");
+const unit=Math.max(length,diameter),half=length/unit,radius=diameter/unit,circumference=Math.PI*diameter;
+const vertices=[],indices=[];
+const vertex=(x,y,z,nx,ny,nz,u,v,surface)=>{vertices.push(x,y,z,nx,ny,nz,u,v,surface);return vertices.length/9-1;};
+for(let ring=0;ring<2;ring++)for(let i=0;i<=segments;i++){
+const t=i/segments,angle=(0.5-t)*TAU,sy=Math.sin(angle),cz=Math.cos(angle);
+const arcUV=(circumference*(t-0.5)+height/2)/height;
+if(front)vertex(-radius*sy,ring?-half:half,radius*cz,-sy,0,cz,arcUV,ring,1);
+else vertex(ring?half:-half,radius*sy,radius*cz,0,sy,cz,ring,arcUV,1);
+}
+for(let i=0;i<segments;i++){
+const a=i,b=i+1,c=i+segments+1,d=c+1;
+indices.push(a,c,b,b,c,d);
+}
+for(const side of [-1,1]){
+const center=front?vertex(0,side*half,0,0,side,0,0,0,0):vertex(side*half,0,0,side,0,0,0,0,0),start=vertices.length/9;
+for(let i=0;i<=segments;i++){
+const angle=i/segments*TAU;
+if(front)vertex(radius*Math.sin(angle),side*half,radius*Math.cos(angle),0,side,0,0,0,0);
+else vertex(side*half,radius*Math.sin(angle),radius*Math.cos(angle),side,0,0,0,0,0);
+}
+for(let i=0;i<segments;i++)indices.push(center,start+i,start+i+1);
+}
+return{vertices:new Float32Array(vertices),indices:new Uint16Array(indices),half,radius,circumference,front};
+}
+function multiply(a,b){
+const out=new Float32Array(16);
+for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)out[c*4+r]+=a[k*4+r]*b[c*4+k];
+return out;
+}
+function rotation(spin,tilt,front=false){
+if(front){
+const x=Math.cos(tilt),s=Math.sin(tilt),y=Math.cos(spin),t=Math.sin(spin);
+return multiply(new Float32Array([1,0,0,0,0,x,s,0,0,-s,x,0,0,0,0,1]),new Float32Array([y,0,-t,0,0,1,0,0,t,0,y,0,0,0,0,1]));
+}
+const x=Math.cos(spin),s=Math.sin(spin),y=Math.cos(tilt),t=Math.sin(tilt);
+return multiply(new Float32Array([y,0,-t,0,0,1,0,0,t,0,y,0,0,0,0,1]),new Float32Array([1,0,0,0,0,x,s,0,0,-s,x,0,0,0,0,1]));
+}
+function perspective(aspect,distance,model){
+const f=1/Math.tan(35*Math.PI/360),near=0.01,far=100;
+const p=new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0]);
+const view=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,-distance,1]);
+return multiply(p,multiply(view,model));
+}
+core.rotaryPreviewMath={cylinderGeometry,rotation,perspective};
+core.createRotaryPreview=({wrap,editorCanvas,diameterControl,onChange})=>{
+const scene=document.createElement("canvas");scene.id="project-rotary-3d";scene.className="rotary3d-canvas";scene.tabIndex=0;scene.setAttribute("role","img");scene.hidden=true;
+const summary=document.createElement("div");summary.className="rotary3d-summary";summary.hidden=true;
+const hint=document.createElement("p");hint.className="rotary3d-hint";hint.hidden=true;
+const tools=document.createElement("div");tools.className="rotary3d-tools";tools.hidden=true;
+const toolbar=document.createElement("div");toolbar.className="rotary-view-switch";toolbar.setAttribute("role","group");toolbar.hidden=true;
+const button=(parent,id)=>{const b=document.createElement("button");b.id=id;b.type="button";b.className="mode-pill";parent.append(b);return b;};
+const three=button(toolbar,"project-view-3d"),flat=button(toolbar,"project-view-flat");
+const direction=document.createElement("select");direction.id="project-3d-direction";direction.className="form-control";direction.style="width:auto;max-width:230px";
+for(const value of ["auto","horizontal","vertical"]){const option=document.createElement("option");option.value=value;direction.append(option);}toolbar.append(direction);
+const left=button(tools,"project-3d-left"),right=button(tools,"project-3d-right"),reset=button(tools,"project-3d-reset");
+diameterControl.after(toolbar);wrap.append(scene,summary,hint,tools);
+let requested=true,lastId="",machine=null,gl=null,res=null,geometry=null,geometryKey="",textureKey="",failed=false;
+let spin=-0.22,tilt=-0.3,zoom=1,frame=0,pinch=null,paint=null;
+const previewMachine=()=>machine?{...machine,rotaryDown:direction.value==="vertical"?false:direction.value==="horizontal"?true:machine.rotaryDown}:null;
+const fingers=new Map(),surface=document.createElement("canvas");
+const pair=(zh,en)=>core.isEnglish()?en:zh;
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function notify(){onChange();}
+function label(){
+toolbar.setAttribute("aria-label",pair("旋轉軸檢視方式","Rotary view"));
+direction.setAttribute("aria-label",pair("3D 圓柱方向（僅預覽）","3D cylinder direction (preview only)"));
+const names=[pair("圓柱方向：依目前姿態","Cylinder: current posture"),pair("圓柱橫放（軸向 X）","Horizontal cylinder (axial X)"),pair("圓柱直放（軸向 Y）","Vertical cylinder (axial Y)")];
+[...direction.options].forEach((option,i)=>option.textContent=names[i]);
+three.textContent=pair("3D 預覽","3D Preview");flat.textContent=pair("展開編輯","Unwrapped Edit");
+const actual3D=Boolean(requested&&!failed&&machine?.diameter);
+three.setAttribute("aria-pressed",String(actual3D));flat.setAttribute("aria-pressed",String(!actual3D));
+three.setAttribute("aria-controls",scene.id);flat.setAttribute("aria-controls",editorCanvas.id);three.disabled=failed||!machine?.diameter;
+scene.setAttribute("aria-label",pair("旋轉軸 3D 預覽；左右鍵轉動，上下鍵調整視角，加減鍵縮放","Rotary 3D preview; left/right rotate, up/down tilt, plus/minus zoom"));
+left.textContent="↶ 45°";right.textContent="↷ 45°";reset.textContent=pair("重設視角","Reset View");
+left.setAttribute("aria-label",pair("圓柱向左轉 45 度","Rotate cylinder left 45 degrees"));
+right.setAttribute("aria-label",pair("圓柱向右轉 45 度","Rotate cylinder right 45 degrees"));
+if(machine){
+const preview=previewMachine();
+summary.textContent=`Ø ${Number(machine.diameter||10).toFixed(1)} mm · ${pair("軸向","Axial")} ${preview.rotaryDown===false?machine.height:machine.width} mm · ${pair("可加工圓周","Engravable arc")} ${preview.rotaryDown===false?machine.width:machine.height} mm`;
+hint.textContent=pair("左右拖曳轉動圓柱，上下拖曳調整視角；滾輪或雙指縮放。調整圖案請切換「展開編輯」。","Drag horizontally to turn the cylinder, vertically to tilt; scroll or pinch to zoom. Choose Unwrapped Edit to position artwork.");
+hint.textContent+=pair(" 圓柱方向只改預覽，圖案 XY 與加工檔不變。"," Cylinder direction changes the preview only; artwork XY and machining files stay the same.");
+}
+if(machine?.id==="rotary"&&machine.diameter){
+const down=machine.rotaryDown!==false,d=machine.diameter,match=down?(d>7&&d<39):(d>40&&d<100);
+hint.textContent=(down?"2a · 7 < D < 39 mm. ":"2b · 40 < D < 100 mm. ")+(match?"":pair("目前直徑不在此姿態的原設計範圍。","Diameter is outside this posture’s original design range. "))+hint.textContent;
+}
+if(failed)hint.textContent=pair("此瀏覽器暫時無法顯示 3D，已使用展開編輯。","3D is unavailable in this browser. Unwrapped editing remains available.");
+else if(machine?.id==="rotary"&&!machine.diameter)hint.textContent=pair("請先輸入有效的圓柱直徑，才能預覽實際包覆比例。","Enter a valid cylinder diameter to preview the wrap at the correct scale.");
+}
+function shader(type,source){
+const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
+if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s)||"Shader compile failed");
+return s;
+}
+function init(){
+gl=scene.getContext("webgl",{alpha:true,antialias:true,preserveDrawingBuffer:true});
+if(!gl||gl.isContextLost())throw Error("WebGL unavailable");
+const vertex=shader(gl.VERTEX_SHADER,`attribute vec3 aPosition;attribute vec3 aNormal;attribute vec2 aUV;attribute float aSurface;
+uniform mat4 uModel;uniform mat4 uMVP;varying vec3 vNormal;varying vec2 vUV;varying float vSurface;
+void main(){gl_Position=uMVP*vec4(aPosition,1.0);vNormal=mat3(uModel)*aNormal;vUV=aUV;vSurface=aSurface;}`);
+const fragment=shader(gl.FRAGMENT_SHADER,`precision mediump float;uniform sampler2D uArtwork;varying vec3 vNormal;varying vec2 vUV;varying float vSurface;
+void main(){vec3 base=vec3(0.80,0.84,0.87);
+if(vSurface>0.5){base=vec3(0.94,0.96,0.97);if(vUV.x>=0.0&&vUV.x<=1.0&&vUV.y>=0.0&&vUV.y<=1.0){vec3 ink=texture2D(uArtwork,vUV).rgb;base*=vec3(0.14)+0.86*ink;}else{base*=0.80;}}
+float light=0.34+0.66*max(dot(normalize(vNormal),normalize(vec3(-0.35,0.65,1.0))),0.0);
+gl_FragColor=vec4(base*light,1.0);}`);
+const program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program)||"Shader link failed");
+gl.deleteShader(vertex);gl.deleteShader(fragment);
+res={program,vertices:gl.createBuffer(),indices:gl.createBuffer(),texture:gl.createTexture(),
+position:gl.getAttribLocation(program,"aPosition"),normal:gl.getAttribLocation(program,"aNormal"),uv:gl.getAttribLocation(program,"aUV"),surface:gl.getAttribLocation(program,"aSurface"),
+model:gl.getUniformLocation(program,"uModel"),mvp:gl.getUniformLocation(program,"uMVP"),artwork:gl.getUniformLocation(program,"uArtwork")};
+gl.bindTexture(gl.TEXTURE_2D,res.texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+gl.enable(gl.DEPTH_TEST);geometryKey="";textureKey="";
+}
+function draw(){
+frame=0;if(scene.hidden||!gl||!res||!geometry||gl.isContextLost())return;
+const rect=wrap.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);
+if(rect.width<2||rect.height<2)return;
+const w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);
+if(scene.width!==w||scene.height!==h){scene.width=w;scene.height=h;}
+gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+gl.useProgram(res.program);gl.bindBuffer(gl.ARRAY_BUFFER,res.vertices);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,res.indices);
+for(const [location,size,offset]of[[res.position,3,0],[res.normal,3,12],[res.uv,2,24],[res.surface,1,32]]){gl.enableVertexAttribArray(location);gl.vertexAttribPointer(location,size,gl.FLOAT,false,36,offset);}
+const model=rotation(spin,tilt,geometry.front),aspect=w/h,tan=Math.tan(35*Math.PI/360);
+const extentX=geometry.front?geometry.radius:geometry.half,extentY=geometry.front?geometry.half:geometry.radius;
+const distance=(Math.max(extentY/(tan*0.74),extentX/(tan*aspect*0.74))+Math.abs(Math.sin(tilt))*geometry.half+geometry.radius)/zoom;
+gl.uniformMatrix4fv(res.model,false,model);gl.uniformMatrix4fv(res.mvp,false,perspective(aspect,distance,model));
+gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,res.texture);gl.uniform1i(res.artwork,0);
+gl.drawElements(gl.TRIANGLES,geometry.indices.length,gl.UNSIGNED_SHORT,0);
+const readout=document.getElementById("project-zoom-value");if(readout)readout.textContent="3D · "+Math.round(zoom*100)+"%";
+scene.dataset.rendered="true";
+}
+function schedule(){if(!frame)frame=requestAnimationFrame(draw);}
+function fail(){failed=true;requested=false;label();scene.hidden=true;editorCanvas.hidden=false;summary.hidden=true;tools.hidden=true;hint.hidden=false;scene.dataset.rendered="false";}
+function update(next,key,paintArtwork){
+machine=next;paint=paintArtwork;
+if(lastId!==next.id){if(next.id==="rotary")requested=true;lastId=next.id;}
+const rotary=next.id==="rotary",validDiameter=Number.isFinite(Number(next.diameter))&&next.diameter>7&&next.diameter<100;
+toolbar.hidden=!rotary;scene.hidden=!rotary||!requested||failed||!validDiameter;editorCanvas.hidden=rotary&&requested&&!failed&&validDiameter;
+summary.hidden=scene.hidden;tools.hidden=scene.hidden;hint.hidden=!rotary||(!requested&&!failed&&validDiameter);
+label();if(scene.hidden)return;
+try{
+if(!res)init();
+const preview=previewMachine(),newGeometry=[next.width,next.height,next.diameter||10,preview.rotaryDown].join("/");
+if(geometryKey!==newGeometry){
+geometry=cylinderGeometry(preview);geometryKey=newGeometry;textureKey="";
+gl.bindBuffer(gl.ARRAY_BUFFER,res.vertices);gl.bufferData(gl.ARRAY_BUFFER,geometry.vertices,gl.STATIC_DRAW);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,res.indices);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,geometry.indices,gl.STATIC_DRAW);
+}
+const nextTexture=newGeometry+"/"+key;
+if(textureKey!==nextTexture){
+const cap=Math.min(2048,gl.getParameter(gl.MAX_TEXTURE_SIZE));
+surface.width=Math.min(cap,Math.max(512,Math.round(next.width*12)));surface.height=Math.min(cap,Math.max(256,Math.round(next.height*12)));
+const ctx=surface.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,surface.width,surface.height);
+ctx.save();ctx.scale(surface.width/next.width,surface.height/next.height);paint(ctx);ctx.restore();
+gl.bindTexture(gl.TEXTURE_2D,res.texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,surface);textureKey=nextTexture;
+}
+schedule();
+}catch(error){console.warn("Rotary preview unavailable:",error.message);fail();}
+}
+function setEnabled(value){requested=value;notify();}
+function resetView(){spin=-0.22;tilt=-0.3;zoom=1;schedule();}
+three.addEventListener("click",()=>setEnabled(true));flat.addEventListener("click",()=>setEnabled(false));
+direction.addEventListener("change",()=>{resetView();notify();});
+left.addEventListener("click",()=>{spin-=Math.PI/4;schedule();});right.addEventListener("click",()=>{spin+=Math.PI/4;schedule();});reset.addEventListener("click",resetView);
+scene.addEventListener("pointerdown",event=>{
+event.preventDefault();scene.focus();scene.setPointerCapture(event.pointerId);fingers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+if(fingers.size===2){const[a,b]=[...fingers.values()];pinch={distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),zoom};}
+scene.dataset.dragging="true";
+});
+scene.addEventListener("pointermove",event=>{
+const prior=fingers.get(event.pointerId);if(!prior)return;const current={x:event.clientX,y:event.clientY};fingers.set(event.pointerId,current);
+if(fingers.size===2&&pinch){const[a,b]=[...fingers.values()];zoom=clamp(pinch.zoom*Math.hypot(a.x-b.x,a.y-b.y)/pinch.distance,0.65,2.5);}
+else if(fingers.size===1){spin+=(current.x-prior.x)*0.012;tilt=clamp(tilt+(current.y-prior.y)*0.008,-0.85,0.85);}
+schedule();
+});
+const end=event=>{fingers.delete(event.pointerId);if(fingers.size<2)pinch=null;if(!fingers.size)scene.dataset.dragging="false";};
+scene.addEventListener("pointerup",end);scene.addEventListener("pointercancel",end);scene.addEventListener("lostpointercapture",end);
+scene.addEventListener("wheel",event=>{event.preventDefault();zoom=clamp(zoom*Math.exp(-event.deltaY*0.001),0.65,2.5);schedule();},{passive:false});
+scene.addEventListener("keydown",event=>{
+if(event.key==="ArrowLeft")spin-=Math.PI/12;else if(event.key==="ArrowRight")spin+=Math.PI/12;
+else if(event.key==="ArrowUp")tilt=clamp(tilt-0.1,-0.85,0.85);else if(event.key==="ArrowDown")tilt=clamp(tilt+0.1,-0.85,0.85);
+else if(event.key==="+"||event.key==="=")zoom=clamp(zoom*1.1,0.65,2.5);else if(event.key==="-")zoom=clamp(zoom/1.1,0.65,2.5);
+else if(event.key==="0")resetView();else return;
+event.preventDefault();event.stopPropagation();schedule();
+});
+scene.addEventListener("webglcontextlost",event=>{event.preventDefault();fail();notify();});
+scene.addEventListener("webglcontextrestored",()=>{failed=false;res=null;gl=null;requested=true;notify();});
+return{update,setEnabled,resetView};
+};
+})();
+</script> <script>(()=>{
 "use strict";
 const{text:ui,makeUiError:makeUiError,setUiText:setUiText}=window.Cubiio2Core;
 const $=id=>document.getElementById(id);
@@ -10289,6 +10560,7 @@ let pinch=null;
 let conversionTimer=0;
 let conversionToken=0;
 let historyController=null;
+const rotary3d=window.Cubiio2Core.createRotaryPreview({wrap,editorCanvas:canvas,diameterControl:$("project-rotary-diameter-wrap"),onChange:()=>renderProject()});
 function themeColors(){
 const style=getComputedStyle(document.documentElement);
 return{
@@ -10491,7 +10763,8 @@ context.restore();
 }
 context.restore();
 setUiText($("project-zoom-value"),()=>Math.round(view.zoom*100)+"%");
-setUiText($("project-machine-size"),()=>`${machine.displayName||machine.name} · ${machine.width} × ${machine.height} mm (中心原點)`);
+setUiText($("project-machine-size"),()=>`${machine.id==="rotary"?window.Cubiio2Core.rotaryModeLabel(machine.rotaryDown):ui(machine.name)} · ${machine.width} × ${machine.height} mm (中心原點)`);
+rotary3d.update(machine,project.revision+"/"+showingConversion(),ctx=>{if(showingConversion())drawConvertedPreview(ctx,project.converted);else for(const layer of orderedLayers())drawLayer(ctx,layer,machine.height);});
 }
 function resizeProjectCanvas(){
 wrap.style.setProperty("--workspace-ratio","1 / 1");
@@ -10510,6 +10783,7 @@ canvas.height=Math.round(rect.height*view.dpr);
 renderProject();
 }
 function resetProjectView(){
+rotary3d.resetView();
 view.zoom=1;
 view.panX=0;
 view.panY=0;
@@ -11408,7 +11682,7 @@ return`<svg xmlns="http://www.w3.org/2000/svg" width="${machine.width}mm" height
 }
 async function generateGcode(vector){
 const machine=project.machine,pxPerMm=vector.pxPerMm;
-const startPoint=machine.id==="linear"
+const startPoint=machine.id==="linear"||(machine.id==="rotary"&&machine.rotaryDown===false)
 ?{x:0,y:machine.height*pxPerMm/2}
 :machine.id==="rotary"
 ?{x:machine.width*pxPerMm/2,y:0}
@@ -11746,6 +12020,7 @@ updateExportActions();
 }
 document.querySelectorAll("[data-project-tab]").forEach(button=>button.addEventListener("click",()=>setProjectTab(project.activeTab===button.dataset.projectTab?null:button.dataset.projectTab)));
 function renderWorkspaceModeBar(){
+window.Cubiio2Core.updateRotaryTitles();
 const status=window.Cubiio2Device?.status?.();
 const lockedByDevice=Boolean(status?.connected&&status?.ready);
 document.querySelectorAll(".mode-pill[data-mode-id]").forEach(btn=>{
@@ -11765,7 +12040,7 @@ window.Cubiio2Core.setRotaryDiameter(Number(event.target.value)||0);
 });
 function syncProjectMachine(){
 const next=window.Cubiio2Core.workspace();
-const changed=project.machine.id!==next.id||project.machine.width!==next.width||project.machine.height!==next.height;
+const changed=project.machine.id!==next.id||project.machine.width!==next.width||project.machine.height!==next.height||project.machine.diameter!==next.diameter||project.machine.rotaryDown!==next.rotaryDown;
 if(!changed){
 renderWorkspaceModeBar();
 return;
@@ -11812,6 +12087,7 @@ const shapeError=$("project-shape-error");
          project.layers.push(layer);markProjectChanged();selectLayer(layer.id,true);
        }catch(error){setUiText(shapeError,()=>ui(error.message==='SHAPE_RADIUS'?'shapeRadiusLimit':'shapeInvalid'));shapeError.hidden=false;}});
      $("project-brush-activate").addEventListener("click",()=>{
+rotary3d.setEnabled(false);
 setProjectTab(null);
 project.brushActive=true;
 canvas.dataset.cursor="crosshair";
@@ -12156,6 +12432,7 @@ lsoAck:false,
 galvo:{measuredX:100,measuredY:100,actualX:100,actualY:100,scaleX:1,scaleY:1,burnPower:100,burnSpeed:50},
 shift:{x:0,y:0,appliedX:0,appliedY:0,lastSpotX:0,lastSpotY:0,spotOn:false,spotPower:5,stepMm:1},
 eng:{idleTemp:0,previewPower:25,maxDuty:63,fanPwm:true,beeper:true,heater:true},
+rotary:{backlash:0.85,step:0.0164,effective:0,steps:0,supported:false},
 files:[],
 fwFile:null,
 fwProgress:null
@@ -12357,7 +12634,22 @@ return`
               </div>
             </div>
             <div class="maintenance-step" ${engSectionStyle}>
-              <h3 ${engTitleStyle}>${text("硬體啟動開關（重啟生效）","Boot Hardware Switches (Reboot Required)")}</h3>
+              <h3 ${engTitleStyle}>${text("旋轉軸校正與背隙","Rotary Calibration & Backlash")}</h3>
+<p class="field-help">${text("BMP／G-code 共用。背隙 0 為停用；反轉補償期間不出光。請先完成單向距離校正，再量測反轉空走。","Shared by BMP and G-code. Zero disables compensation; take-up is laser-off. Calibrate one-way travel before measuring reversal loss.")}</p>
+<div class="c3-compact-grid-3" style="margin-top:12px">
+<div><label class="field-label" for="m-rotary-backlash">${text("背隙量 (0–2 mm)","Backlash (0–2 mm)")}</label>
+<input id="m-rotary-backlash" class="form-control" type="number" min="0" max="2" step="0.001" value="${state.rotary.backlash}" ${disabled||(!state.rotary.supported?"disabled":"")} /></div>
+<div><label class="field-label" for="m-rotary-step">${text("每步表面距離 (mm/STEP)","Surface distance (mm/STEP)")}</label>
+<input id="m-rotary-step" class="form-control" type="number" min="0.001" max="0.1" step="0.000001" value="${state.rotary.step}" ${disabled||(!state.rotary.supported?"disabled":"")} /></div>
+</div>
+<p class="field-help">${state.rotary.supported?text(`已儲存的有效補償：${state.rotary.steps} 步（${state.rotary.effective.toFixed(4)} mm）。須停機才能儲存；更改後先重新定位工件。`,`Saved effective take-up: ${state.rotary.steps} steps (${state.rotary.effective.toFixed(4)} mm). Save while idle, then re-establish the workpiece origin.`):text("連線後讀取設定；需搭配支援旋轉軸校正的韌體。","Read settings after connecting; compatible rotary firmware is required.")}</p>
+<div class="button-row" style="margin-top:14px">
+<button type="button" class="action-button" data-maint-action="eng-read" ${disabled}>${text("讀取設定","Read")}</button>
+<button type="button" class="action-button primary" data-maint-action="rotary-save" ${disabled||(!state.rotary.supported?"disabled":"")}>${text("儲存旋轉軸設定","Save Rotary Settings")}</button>
+</div>
+</div>
+<div class="maintenance-step" ${engSectionStyle}>
+<h3 ${engTitleStyle}>${text("硬體啟動開關（重啟生效）","Boot Hardware Switches (Reboot Required)")}</h3>
               <div class="c3-compact-grid-3" style="margin-top:12px">
                 <label class="bmp-check"><input id="m-hw-fan" type="checkbox" ${state.eng.fanPwm?"checked":""} ${disabled} /><span>${text("冷卻風扇 PWM","Fan PWM")}</span></label>
                 <label class="bmp-check"><input id="m-hw-beeper" type="checkbox" ${state.eng.beeper?"checked":""} ${disabled} /><span>${text("蜂鳴器提示音","Beeper")}</span></label>
@@ -12429,7 +12721,7 @@ return`
             <div class="maintenance-step">
               <div class="c3-inline-header">
                 <h3>${text("系統版本與韌體更新 (.bin)","System Version & Firmware Update (.bin)")}</h3>
-                <span class="c3-offset-chip"><span>WebApp</span><strong>v3.0.0</strong></span>
+                <span class="c3-offset-chip"><span>WebApp</span><strong>v3.0.4</strong></span>
                 <span class="c3-offset-chip"><span>FW</span><strong>${escapeHtml(ver?.fw_version||ver?.version||"—")}</strong></span>
                 <span class="c3-offset-chip"><span>ID</span><strong>${escapeHtml(ver?.chip_id||ver?.id||"—")}</strong></span>
               </div>
@@ -12568,6 +12860,12 @@ const p=await safeCmd("SET_PREVIEW_POWER",4000);
 if(p&&"preview_power"in p)state.eng.previewPower=Number(p.preview_power)||25;
 const d=await safeCmd("SET_LASER_MAX_DUTY",4000);
 if(d&&"laserMaxDuty"in d)state.eng.maxDuty=Number(d.laserMaxDuty)||63;
+const r=await safeCmd("ROTARY_CONFIG",4000);
+state.rotary.supported=Boolean(r&&r.ok===true&&Number.isFinite(Number(r.backlash_mm))&&Number.isFinite(Number(r.step_mm)));
+if(state.rotary.supported){
+state.rotary.backlash=Number(r.backlash_mm);state.rotary.step=Number(r.step_mm);
+state.rotary.effective=Number(r.effective_backlash_mm)||0;state.rotary.steps=Number(r.backlash_steps)||0;
+}
 const h=await safeCmd("SET_HW_SWITCHES",4000);
 if(h&&"fanPwmEnabled"in h){
 state.eng.fanPwm=Boolean(h.fanPwmEnabled);
@@ -12693,6 +12991,8 @@ stepMm:Number(state.shift.stepMm)||1,
 oldKey:String(byId("m-key-old")?.value||"").trim(),
 newKey:String(byId("m-key-new")?.value||"").trim(),
 confirmKey:String(byId("m-key-confirm")?.value||"").trim(),
+rotaryBacklash:Number(byId("m-rotary-backlash")?.value),
+rotaryStep:Number(byId("m-rotary-step")?.value),
 idleTemp:Number(byId("m-eng-idle-temp")?.value),
 previewPower:Number(byId("m-eng-preview-power")?.value),
 maxDuty:Number(byId("m-eng-max-duty")?.value),
@@ -12865,7 +13165,17 @@ setStatus(()=>text("Class 4 安全密碼已重設為預設值 000000。","Class 
 }else if(action==="eng-read"){
 await loadEngineeringData();
 setStatus(()=>text("已讀取工程設定。","Engineering settings loaded."));
+}else if(action==="rotary-save"){
+const{rotaryBacklash:backlash,rotaryStep:step}=captured;
+if(!state.rotary.supported)throw Error(text("目前韌體不支援旋轉軸設定。","Rotary configuration is unsupported by this firmware."));
+if(!Number.isFinite(backlash)||backlash<0||backlash>2||!Number.isFinite(step)||step<0.001||step>0.1)throw Error(text("背隙需為 0–2 mm，每步距離需為 0.001–0.1 mm。","Backlash must be 0–2 mm; step distance must be 0.001–0.1 mm."));
+const r=await deviceApi().sendCommand(`ROTARY_CONFIG ${backlash.toFixed(4)},${step.toFixed(6)}`,5000);
+if(!r||r.ok!==true)throw Error(r?.message||"ROTARY_CONFIG failed");
+state.rotary={backlash:Number(r.backlash_mm),step:Number(r.step_mm),effective:Number(r.effective_backlash_mm),steps:Number(r.backlash_steps),supported:true};
+needsFullRender=true;
+setStatus(()=>text("旋轉軸設定已儲存，請重新定位工件後測試。","Rotary settings saved. Re-establish the workpiece origin before testing."));
 }else if(action==="eng-save"){
+
 const{idleTemp,previewPower,maxDuty}=captured;
 if(!Number.isFinite(idleTemp)||idleTemp<0||idleTemp>100){
 throw Error(text("待機預熱溫度必須為 0~100 °C。","Idle temperature must be 0–100 °C."));
